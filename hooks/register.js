@@ -42,9 +42,9 @@ const modeName = (mode) => (mode === 'strict' ? 'Strict ASD-STE100' : '80% ASD-S
 const documentRules = (mode) => `- Start with a short title line: "# <title>".
 - Give each topic its own "## <heading>". Write a maximum of 6 sentences in each paragraph.
 - Write one idea in each sentence. Do not join two clauses with ", and" or ", so".
-- Write a maximum of ${mode === 'strict' ? 20 : 25} words in each sentence. Use the active voice.
+- ${mode === 'strict' ? 'Write a maximum of 20 words in each procedure step and 25 words in each descriptive sentence.' : 'Write a maximum of 25 words in each sentence.'} Use the active voice.
 - Do not use phrasal verbs ("set up" -> "install", "look up" -> "find", "break down" -> "divide").
-- Use simple, literal words. Do not use idioms.
+- Use simple, literal words. Do not use idioms.${mode === 'strict' ? '\n- Use each approved word only as its approved part of speech (for example, "check" is a noun only; use "examine", "test", or "make sure" as a verb).' : ''}
 - Write procedures as numbered steps, with one command in each step.
 - Write risks as "WARNING:" (injury, data loss) or "CAUTION:" (damage) lines.
 - Keep code blocks, code names and technical names unchanged.`;
@@ -96,37 +96,42 @@ async function makeRecord($, lite = false) {
   if (await read($, isRecording)) return;
   await update($, isRecording, () => true);
   await update($, tab, () => 'session');
-  let response = null;
-  let source = lite ? 'lite' : 'fork';
-  const lastView = await read($, view);
-  const recordLang = lastPromptLang || (lastView ? langOf(lastView.original) : 'English');
-  if (!lite) {
-    response = await $.model.fork({ prompt: recordPrompt(steMode, recordLang) });
-    if (!response.isAnswered && response.reason !== 'aborted') source = 'lite';
+  try {
+    let response = null;
+    let source = lite ? 'lite' : 'fork';
+    const lastView = await read($, view);
+    const recordLang = lastPromptLang || (lastView ? langOf(lastView.original) : 'English');
+    if (!lite) {
+      response = await $.model.fork({ prompt: recordPrompt(steMode, recordLang) });
+      if (!response.isAnswered && response.reason !== 'aborted') source = 'lite';
+    }
+    if (source === 'lite') {
+      const transcript = await transcriptOf($);
+      response = transcript
+        ? await $.model.complete({
+          model: 'haiku',
+          system: buildSystemPrompt({ mode: steMode }),
+          prompt: `${recordPrompt(steMode, recordLang)}\n\nThe conversation:\n\n${transcript}`,
+          maxTokens: 4000,
+          timeoutMs: 120000
+        })
+        : { isAnswered: false, reason: 'nothing-to-fork' };
+    }
+    if (response.isAnswered) {
+      const text = response.text.trim();
+      const date = new Date(await $.clock.now()).toISOString().slice(0, 10);
+      await update($, record, (r) => ({ text, source, date, rev: ((r && r.rev) || 0) + 1 }));
+      await update($, recordReport, () => reportOf(text));
+    } else {
+      $.ui.toast(response.reason === 'nothing-to-fork'
+        ? 'STE session record: the session has no conversation yet.'
+        : `STE session record failed: ${response.reason}`);
+    }
+  } catch (err) {
+    $.ui.toast(`STE session record failed: ${(err && err.message) || err}`);
+  } finally {
+    await update($, isRecording, () => false);
   }
-  if (source === 'lite') {
-    const transcript = await transcriptOf($);
-    response = transcript
-      ? await $.model.complete({
-        model: 'haiku',
-        system: buildSystemPrompt({ mode: steMode }),
-        prompt: `${recordPrompt(steMode, recordLang)}\n\nThe conversation:\n\n${transcript}`,
-        maxTokens: 4000,
-        timeoutMs: 120000
-      })
-      : { isAnswered: false, reason: 'nothing-to-fork' };
-  }
-  if (response.isAnswered) {
-    const text = response.text.trim();
-    const date = new Date(await $.clock.now()).toISOString().slice(0, 10);
-    await update($, record, (r) => ({ text, source, date, rev: ((r && r.rev) || 0) + 1 }));
-    await update($, recordReport, () => reportOf(text));
-  } else {
-    $.ui.toast(response.reason === 'nothing-to-fork'
-      ? 'STE session record: the session has no conversation yet.'
-      : `STE session record failed: ${response.reason}`);
-  }
-  await update($, isRecording, () => false);
 }
 
 const documentPrompt = (mode, text) => `Rewrite the text below as an ASD-STE100 document in ${modeName(mode)}.
@@ -138,7 +143,7 @@ Output only the document.
 ${text}`;
 
 const rewritePrompt = (mode, text) =>
-  `Rewrite the following text into ${modeName(mode)}. Output only the rewritten text. Do not add headings, explanations, or notes.\n\n${text}`;
+  `Rewrite the following text into ${modeName(mode)} in ${langOf(text)}. Do not translate it into another language. Output only the rewritten text. Do not add headings, explanations, or notes.\n\n${text}`;
 
 // Lint report of an answer, without its code, tables and links
 const reportOf = (text) => {
@@ -157,32 +162,53 @@ async function openPane($) {
   return opened;
 }
 
+let rewriteInFlight = false;
+let rewriteToken = 0;
+
 // Rewrite the original answer in STE for the pane
 // force: rewrite again when the pane already shows an STE version (the r key)
 async function rewriteView($, force = false) {
+  if (force && rewriteInFlight) return;
   const current = await read($, view);
   if (!current || (!force && current.source === 'rewrite')) return;
   const original = current.original;
+  const token = ++rewriteToken;
+  rewriteInFlight = true;
   await update($, isRewriting, () => true);
-  const response = await $.model.complete({
-    model: 'haiku',
-    system: buildSystemPrompt({ mode: steMode }),
-    prompt: documentPrompt(steMode, original),
-    maxTokens: 3000,
-    timeoutMs: 90000
-  });
-  // Keep the result only if the pane still shows the same answer
-  const now = await read($, view);
-  if (now && now.original === original) {
-    if (response.isAnswered) {
-      const text = response.text.trim();
-      await update($, view, (v) => ({ ...v, text, source: 'rewrite', rev: (v.rev || 0) + 1 }));
-      await update($, report, () => reportOf(text));
-    } else {
-      $.ui.toast(`STE rewrite failed: ${response.reason}`);
+  try {
+    const response = await $.model.complete({
+      model: 'haiku',
+      system: buildSystemPrompt({ mode: steMode }),
+      prompt: documentPrompt(steMode, original),
+      maxTokens: 3000,
+      timeoutMs: 90000
+    });
+    // Keep the result only if the pane still shows the same answer
+    const now = await read($, view);
+    if (now && now.original === original) {
+      if (response.isAnswered) {
+        const text = response.text.trim();
+        await update($, view, (v) => ({ ...v, text, source: 'rewrite', rev: (v.rev || 0) + 1 }));
+        await update($, report, () => reportOf(text));
+      } else {
+        $.ui.toast(`STE rewrite failed: ${response.reason}`);
+      }
     }
-    await update($, isRewriting, () => false);
+  } catch (err) {
+    $.ui.toast(`STE rewrite failed: ${(err && err.message) || err}`);
+  } finally {
+    if (rewriteToken === token) {
+      rewriteInFlight = false;
+      await update($, isRewriting, () => false);
+    }
   }
+}
+
+async function refreshReports($) {
+  const currentView = await read($, view);
+  if (currentView) await update($, report, () => reportOf(currentView.text));
+  const currentRecord = await read($, record);
+  if (currentRecord) await update($, recordReport, () => reportOf(currentRecord.text));
 }
 
 // Show the current state in the status line and redraw the spinner suffix
@@ -280,6 +306,7 @@ export function register(on, options = {}) {
     if (sub === '80' || sub === 'pragmatic') {
       steMode = 'pragmatic';
       await $.store.set('ste_mode', 'pragmatic');
+      await refreshReports($);
       refreshUi($);
       return { text: '[ASD-STE100] Mode: 80% Pragmatic (Karpathy style): sentences <= 25 words, active voice, one idea in each sentence. The STE pane uses this mode. Use /asd on to make the answer itself STE.' };
     }
@@ -287,6 +314,7 @@ export function register(on, options = {}) {
     if (sub === '100' || sub === 'strict') {
       steMode = 'strict';
       await $.store.set('ste_mode', 'strict');
+      await refreshReports($);
       refreshUi($);
       return { text: '[ASD-STE100] Mode: 100% Strict (ASD-STE100 Issue 9): max 20 words for procedures, max 25 for descriptions, approved vocabulary, active voice. The STE pane uses this mode. Use /asd on to make the answer itself STE.' };
     }
@@ -314,7 +342,7 @@ export function register(on, options = {}) {
         return { text: `[ASD-STE100] The STE pane ${paneAuto ? 'opens by itself after each answer' : 'opens only with /asd pane'}.` };
       }
       await openPane($);
-      return { text: '[ASD-STE100] STE pane opened. v: view · c: check · r: rewrite · x: close' };
+      return { text: '[ASD-STE100] STE pane opened. v: view · o: original · c: check · r: rewrite · s: session · x: close' };
     }
 
     if (sub === 'status') {
@@ -324,7 +352,7 @@ export function register(on, options = {}) {
 - Mode: ${modeLabel()}
 - Pane: ${paneAuto ? 'opens by itself after each answer' : 'opens only with /asd pane'}
 - Auto rewrite: ${autoRewrite ? 'ON (one small model call for each answer)' : 'OFF'}
-- Commands: /asd [on|off|80|strict|pane [on|off]|check <text>|rewrite <text>]`
+- Commands: /asd [on|off|80|strict|pane [on|off]|auto [on|off]|session [lite]|check <text>|rewrite <text>]`
       };
     }
 

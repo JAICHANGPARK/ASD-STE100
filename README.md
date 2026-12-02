@@ -130,7 +130,7 @@ Original → STE: avg words 19 → 7 · too long 3 → 0
 - A footer block with the standard, the STE check score and the page. The change summary sits above it. Each `r` adds one to the revision.
 - The STE version uses the language of the answer. A Korean answer becomes a Korean STE document: the mod applies the STE rules (short sentences, one idea in each sentence, the active voice, simple words) to that language.
 
-The header shows the STE check score of the text in view, and one line that says what the rewrite changed, for example `Original → STE: avg words 19 → 7 · too long 3 → 0 · tables 1 → 0 · phrasal verbs 2 → 0`. Pane keys: `v` STE version, `o` original answer, `c` check (score and findings), `r` rewrite again, `x` close.
+The header shows the STE check score of the text in view, and one line that says what the rewrite changed, for example `Original → STE: avg words 19 → 7 · too long 3 → 0 · tables 1 → 0 · phrasal verbs 2 → 0`. Pane keys: `v` STE version, `o` original answer, `c` check (score and findings), `r` rewrite again, `s` session record (`g` write record), `x` close.
 
 The rewrite costs one small model call for each answer. Use `/asd auto off` to stop it, and press `r` when you want a rewrite. The pane docks beside the transcript in the fullscreen layout. Claude Code shows a pane that opens by itself only when the terminal is 144 columns or wider; in a narrower terminal, type `/asd pane`. Use `/asd pane` to open it, and `/asd pane off` to stop it from opening by itself.
 
@@ -219,7 +219,10 @@ ASD-STE100/
 │   └── marketplace.json       # Marketplace entry (install from GitHub)
 ├── hooks/
 │   ├── hooks.json             # Mod Hook configuration
-│   └── register.js            # Claude Code Mod implementation (/asd command, UI, tools)
+│   ├── pane.jsx               # STE maintenance-manual side pane UI
+│   ├── register.js            # Claude Code Mod implementation (/asd command, UI, tools)
+│   ├── sheet.jsx              # Check tab rows, findings table, terminal cell width helpers
+│   └── view.jsx               # STE block parser, table renderer, sentence highlighter
 ├── skills/
 │   └── asd-ste100/
 │       └── SKILL.md           # Authoritative Agent Skill documentation
@@ -229,6 +232,10 @@ ASD-STE100/
 │   └── ste.js                 # Terminal CLI utility
 ├── test/
 │   └── ste.test.js            # Automated unit test suite
+├── tests/
+│   └── pane.test.tsx          # Claude Code mod & pane integration tests
+├── types/
+│   └── index.d.ts             # Plugin state & STE report TypeScript definitions
 ├── examples/
 │   ├── before_and_after.md    # Real-world before/after technical transformations
 │   ├── interactive_explainer.html # Interactive browser-based STE explainer

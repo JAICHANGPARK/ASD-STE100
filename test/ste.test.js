@@ -1,10 +1,12 @@
 import assert from 'assert';
 import {
+  UNAPPROVED_WORDS,
   validateText,
   detectUnapprovedWords,
   detectPassiveVoice,
   detectNounClusters,
   splitSentences,
+  tokenizeWords,
   buildSystemPrompt
 } from '../lib/ste-engine.js';
 
@@ -103,5 +105,58 @@ console.log('✔ Paragraph length check passed');
 const builtins = validateText('Pass the constructor and toString values to the widget.');
 assert(!builtins.sentences[0].issues.some(i => i.type === 'UNAPPROVED_WORD'));
 console.log('✔ Built-in property name guard passed');
+
+// Test 17: Unicode / Korean word counting and noun-cluster guard
+const korean = validateText('올바른 필터를 사용해야 합니다.');
+assert.strictEqual(korean.totalWords, 4);
+assert.strictEqual(korean.sentences[0].wordCount, 4);
+assert(!korean.sentences[0].issues.some(i => i.type === 'NOUN_CLUSTER'));
+const longKorean = Array.from({ length: 26 }, (_, i) => `단어${i}`).join(' ') + '.';
+assert(validateText(longKorean).sentences[0].issues.some(i => i.type === 'SENTENCE_LENGTH'));
+console.log('✔ Korean word count and noun-cluster guard passed');
+
+// Test 18: Passive voice false-positive guards
+for (const s of ['It is a distributed system.', 'It is indeed fast.', 'The user is the designated owner.']) {
+  assert.strictEqual(detectPassiveVoice(s.split(/\s+/)).length, 0, `Unexpected passive voice in: ${s}`);
+}
+assert.strictEqual(detectPassiveVoice('The file is not updated.'.split(/\s+/)).length, 1);
+assert.strictEqual(detectPassiveVoice('The code is carefully tested.'.split(/\s+/)).length, 1);
+console.log('✔ Passive voice false-positive guard passed');
+
+// Test 19: Perfect tense false-positive guards
+const nonPerfect = validateText('The car had red paint. We have speed.', { mode: 'strict' });
+assert(!nonPerfect.sentences.some(x => x.issues.some(i => i.type === 'VERB_TENSE')));
+console.log('✔ Perfect tense false-positive guard passed');
+
+// Test 20: Unapproved words are returned in position order with exact character indices
+const ordered = detectUnapprovedWords('You should utilize this prior to starting.');
+assert.deepStrictEqual(ordered.map(u => u.word), ['should', 'utilize', 'prior to']);
+assert(ordered.every(u => typeof u.index === 'number' && u.index >= 0));
+console.log('✔ Position-ordered unapproved words passed');
+
+// Test 21: Decimal numbers count as 1 word (Section 8)
+assert.strictEqual(tokenizeWords('Use version 2.5 now.').length, 4);
+console.log('✔ Decimal single-word count passed');
+
+// Test 22: Approved replacements do not suggest STE-unapproved words
+assert(!/\bcheck\b/i.test(UNAPPROVED_WORDS.verify));
+assert(!/\bhowever\b/i.test(UNAPPROVED_WORDS.nevertheless));
+console.log('✔ Approved replacement dictionary check passed');
+
+// Test 23: Rule 5.4 condition-first procedures and sentenceType option
+const condProc = validateText('If the test fails, examine the log.', { mode: 'strict' });
+assert.strictEqual(condProc.sentences[0].isProcedural, true);
+const forcedProc = validateText('The valve opens.', { sentenceType: 'procedural' });
+assert.strictEqual(forcedProc.sentences[0].isProcedural, true);
+console.log('✔ Procedural detection and sentenceType option passed');
+
+// Test 24: Rule 3.7 hidden verbs and Rule 5.5 NOTE instructions
+const hidden = validateText('Do an inspection of the logs.', { mode: 'strict' });
+assert(hidden.sentences[0].issues.some(i => i.type === 'HIDDEN_VERB'));
+const noteInstr = validateText('NOTE: Stop the server.', { mode: 'strict' });
+assert(noteInstr.sentences[0].issues.some(i => i.type === 'NOTE_INSTRUCTION'));
+const noteInfo = validateText('NOTE: The server uses port 8080.', { mode: 'strict' });
+assert(!noteInfo.sentences[0].issues.some(i => i.type === 'NOTE_INSTRUCTION'));
+console.log('✔ Hidden verb and NOTE instruction checks passed');
 
 console.log('\nAll tests passed successfully!');

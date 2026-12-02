@@ -76,7 +76,7 @@ function changeRows(els, before, after, columns) {
       {n > 0 ? <Text dimColor> · </Text> : null}
       <Text dimColor>{`${label} `}</Text>
       <Text>{`${a} → `}</Text>
-      <Text color={label === 'sentences' ? undefined : b < a ? 'green' : 'yellow'}>{String(b)}</Text>
+      <Text color={label === 'sentences' || label === 'tables' ? undefined : b < a ? 'green' : 'yellow'}>{String(b)}</Text>
     </Text>
   ));
   return [<Text key="chg"><Text dimColor>Original → STE: </Text>{parts}</Text>];
@@ -88,8 +88,9 @@ function gridRow({ h, Text }, key, cells, widths) {
   cells.forEach(([label, value, style = {}], i) => {
     const room = widths[i] - 2;
     const lab = label ? `${label} ` : '';
-    const val = clip(String(value), Math.max(1, room - lab.length));
-    parts.push(<Text key={`c${i}`}>{' '}<Text dimColor>{lab}</Text><Text {...style}>{val}</Text>{' '.repeat(Math.max(0, room - lab.length - widthOf(val)))}{' '}</Text>);
+    const labWidth = widthOf(lab);
+    const val = clip(String(value), Math.max(1, room - labWidth));
+    parts.push(<Text key={`c${i}`}>{' '}<Text dimColor>{lab}</Text><Text {...style}>{val}</Text>{' '.repeat(Math.max(0, room - labWidth - widthOf(val)))}{' '}</Text>);
     parts.push(<Text key={`s${i}`} dimColor>│</Text>);
   });
   return <Text key={key} wrap="truncate-end">{parts}</Text>;
@@ -193,7 +194,7 @@ export function drawPane(els, pane, columns) {
     ];
     footer = [
       gridLine(els, 'f0', foot, ['┌', '┬', '┐']),
-      gridRow(els, 'f1', [['', 'STE100 ISSUE 9'], ['SCORE', score, pageReport ? { color: scoreColor(pageReport.score), bold: true } : {}], ['', `${taskNo}  PAGE ${block[0]}`]], foot),
+      gridRow(els, 'f1', [['', 'ASD-STE100 ISSUE 9'], ['SCORE', score, pageReport ? { color: scoreColor(pageReport.score), bold: true } : {}], ['', `${taskNo}  PAGE ${block[0]}`]], foot),
       gridLine(els, 'f2', foot, ['└', '┴', '┘']),
     ];
   } else {

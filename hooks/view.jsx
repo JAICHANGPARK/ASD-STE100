@@ -141,12 +141,42 @@ function fitColumns(natural, room) {
   return widths;
 }
 
+// Split a markdown table row into cells, ignoring pipes inside backticks or escaped with "\"
+function splitTableRow(line) {
+  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+  const cells = [];
+  let current = '';
+  let inCode = false;
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (ch === '\\' && trimmed[i + 1] === '|') {
+      current += '|';
+      i += 1;
+      continue;
+    }
+    if (ch === '`') {
+      inCode = !inCode;
+      current += ch;
+      continue;
+    }
+    if (ch === '|' && !inCode) {
+      cells.push(plain(current.trim()));
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  cells.push(plain(current.trim()));
+  return cells;
+}
+
 // A markdown table drawn as a text grid that fits `width` cells, with wrapped cells and a bold header
 function tableRows(els, key, lines, width) {
   const { h, Text } = els;
   const rows = lines
     .filter(line => !/^\s*\|?[\s:|-]+\|?\s*$/.test(line))
-    .map(line => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => plain(c.trim())));
+    .map(splitTableRow);
+  if (rows.length === 0) return [];
   const n = Math.max(...rows.map(r => r.length));
   rows.forEach(r => { while (r.length < n) r.push(''); });
   const natural = Array.from({ length: n }, (_, i) => Math.max(3, ...rows.map(r => widthOf(r[i]))));
@@ -189,22 +219,31 @@ const unnumbered = (name) => name.replace(/^\s*(?:\d+(?:\.\d+)*|[A-Za-z])[.)]\s+
 function sentenceLine({ h, Text }, report, key, prefix, limitOf) {
   const s = report.sentences[0];
   if (!s) return null;
-  const words = s.issues.filter(i => i.type === 'UNAPPROVED_WORD' && i.word);
+  const words = s.issues
+    .filter(i => i.type === 'UNAPPROVED_WORD' && i.word)
+    .sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
   const parts = [];
-  let rest = s.text;
+  let cursor = 0;
   for (const w of words) {
-    const at = rest.toLowerCase().indexOf(w.word.toLowerCase());
-    if (at < 0) continue;
-    parts.push(rest.slice(0, at));
+    let at = typeof w.index === 'number' ? w.index : -1;
+    if (at >= 0) {
+      if (at < cursor || s.text.slice(at, at + w.word.length).toLowerCase() !== w.word.toLowerCase()) continue;
+    } else {
+      const escaped = w.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const m = new RegExp(`\\b${escaped}\\b`, 'i').exec(s.text.slice(cursor));
+      if (!m) continue;
+      at = cursor + m.index;
+    }
+    if (at > cursor) parts.push(s.text.slice(cursor, at));
     parts.push(
       <Text key={`${key}-${parts.length}`}>
-        <Text color="red" underline>{rest.slice(at, at + w.word.length)}</Text>
+        <Text color="red" underline>{s.text.slice(at, at + w.word.length)}</Text>
         {w.replacement ? <Text color="blue">{` →${w.replacement.split(/[,(]/)[0].trim().toUpperCase()}`}</Text> : null}
       </Text>
     );
-    rest = rest.slice(at + w.word.length);
+    cursor = at + w.word.length;
   }
-  parts.push(rest);
+  if (cursor < s.text.length) parts.push(s.text.slice(cursor));
   const limit = limitOf(s);
   return (
     <Text key={key}>
@@ -215,8 +254,8 @@ function sentenceLine({ h, Text }, report, key, prefix, limitOf) {
   );
 }
 
-function sentencesOf(text, mode) {
-  return validateText(text, { mode }).sentences.map(s => ({ ...s, report: { sentences: [s] } }));
+function sentencesOf(text, mode, sentenceType) {
+  return validateText(text, { mode, sentenceType }).sentences.map(s => ({ ...s, report: { sentences: [s] } }));
 }
 
 /**
@@ -248,7 +287,7 @@ export function viewRows(els, text, { mode, limitOf, columns }) {
     }
     if (b.kind === 'step' || b.kind === 'item') {
       const mark = b.kind === 'step' ? `${b.n}. ` : '• ';
-      sentencesOf(b.text, mode).forEach((s, i) => {
+      sentencesOf(b.text, mode, b.kind === 'step' ? 'procedural' : undefined).forEach((s, i) => {
         rows.push(sentenceLine(els, s.report, key(), <Text color="blue">{i === 0 ? mark : ' '.repeat(mark.length)}</Text>, limitOf));
       });
       continue;
@@ -335,7 +374,7 @@ export function manualRows(els, text, { mode, limitOf, columns }) {
     }
     if (b.kind === 'step') {
       item = 0;
-      sentencesOf(b.text, mode).forEach((s, i) => {
+      sentencesOf(b.text, mode, 'procedural').forEach((s, i) => {
         const mark = i === 0 ? `(${b.n}) ` : ' '.repeat(`(${b.n}) `.length);
         rows.push(numbered(3, mark, sentenceLine(els, s.report, key(), '', limitOf), 'blue'));
       });

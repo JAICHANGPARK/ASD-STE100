@@ -13,6 +13,12 @@ const RULE_LABELS = {
   VERB_TENSE: 'verb form',
   NOUN_CLUSTER: 'noun cluster',
   PARAGRAPH_LENGTH: 'paragraph',
+  PHRASAL_VERB: 'phrasal verb',
+  SEMICOLON: 'semicolon',
+  CONTRACTION: 'contraction',
+  LATIN_ABBREVIATION: 'latin abbr',
+  HIDDEN_VERB: 'hidden verb',
+  NOTE_INSTRUCTION: 'note rule',
 };
 
 // Remove the parts of a markdown answer that are not prose: code, tables, links, list marks

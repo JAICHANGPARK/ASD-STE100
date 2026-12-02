@@ -271,3 +271,120 @@ test('Korean titles and tables keep the grid lines straight', async ($, on) => {
   expect(widths.size).toBe(1)
   await ui.unmount()
 })
+
+test('single and multi-word unapproved terms in one sentence all highlight in order', async ($, on) => {
+  const doc = '# Filter\n\nYou should utilize this prior to starting.'
+  const { turn, clock } = setup(on, $, doc)
+  await turn('How do I start?', 'You should utilize this prior to starting.')
+  await clock.advance(1)
+  const ui = await $.ui.mount({ plugin: 'asd-ste100', surface: 'terminal', ...pane(72) })
+  expect(await ui.find({ type: 'Text', text: /→MUST/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /→USE/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /→BEFORE/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('tables with backticked pipes keep columns and separator-only tables do not crash', async ($, on) => {
+  const doc = [
+    '# Types',
+    '',
+    '| Field | Type |',
+    '|---|---|',
+    '| name | `string | null` |',
+    '',
+    '|---|---|',
+  ].join(String.fromCharCode(10))
+  const { turn, clock } = setup(on, $, doc)
+  await turn('Show types', 'Field name is string or null.')
+  await clock.advance(1)
+  const ui = await $.ui.mount({ plugin: 'asd-ste100', surface: 'terminal', ...pane(72) })
+  expect(await ui.find({ type: 'Text', text: /could not draw/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /│ name +│ string \| null +│/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('thrown model errors reset isRewriting and isRecording so retries succeed', async ($, on) => {
+  let failComplete = true
+  let failFork = true
+  const clock = mock.clock(on)
+  on('prompt.submit', (_$: unknown, e: unknown) => e as never)
+  on('turn.complete', () => ({ text: '' }))
+  on('ui.open', () => ({ value: { isPlaced: true } }) as never)
+  on('ui.toast', () => ({ value: {} }) as never)
+  on('model.complete', () => {
+    if (failComplete) throw new Error('network down')
+    return { value: { isAnswered: true, text: STE_DOCUMENT, usage } } as never
+  })
+  on('model.fork', () => {
+    if (failFork) throw new Error('fork down')
+    return { value: { isAnswered: true, text: RECORD, usage } } as never
+  })
+  on('session.messages', () => ({ value: [] }) as never)
+
+  await $.prompt.submit({ text: 'How do I replace the filter?' })
+  await $.turn.complete({ answer: ORIGINAL, durationMs: 10, isAborted: false, turnId: 't', reason: 'answer' })
+  await clock.advance(1)
+
+  const ui = await $.ui.mount({ plugin: 'asd-ste100', surface: 'terminal', ...pane(72) })
+  expect(await ui.find({ type: 'Text', text: /Original answer, not rewritten/ })).toBeDefined()
+
+  failComplete = false
+  await ui.press({ key: 'rewrite' })
+  expect(await ui.find({ type: 'Text', text: /STE version/ })).toBeDefined()
+
+  await ui.press({ key: 'tab-session' })
+  await ui.press({ key: 'record' })
+  expect(await ui.find({ type: 'Text', text: /No session record yet/ })).toBeDefined()
+
+  failFork = false
+  await ui.press({ key: 'record' })
+  expect(await ui.find({ type: 'Text', text: /Session record/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('switching mode with /asd strict refreshes the cached pane report', async ($, on) => {
+  const doc = '# Service\n\nThe worker is running.'
+  const { turn, clock } = setup(on, $, doc)
+  on('store.set', () => ({ value: {} }) as never)
+  on('ui.status', () => ({ value: {} }) as never)
+  on('command.run', () => ({ value: { text: '' } }) as never)
+  await turn('What is the worker doing?', 'The worker is running.')
+  await clock.advance(1)
+
+  const ui = await $.ui.mount({ plugin: 'asd-ste100', surface: 'terminal', ...pane(72) })
+  await ui.press({ key: 'tab-check' })
+  expect(await ui.find({ type: 'Text', text: /100\/100/ })).toBeDefined()
+
+  await $.command.run({ command: 'asd', args: 'strict' })
+  expect(await ui.find({ type: 'Text', text: /verb form/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('pane footer shows ASD-STE100 ISSUE 9 and strict steps enforce 20-word limit', async ($, on) => {
+  const twentyOne = Array.from({ length: 20 }, (_, i) => `word${i}`).join(' ')
+  const doc = `# Steps\n\n1. If the system fails, ${twentyOne}.`
+  const { turn, clock } = setup(on, $, doc)
+  on('store.set', () => ({ value: {} }) as never)
+  on('ui.status', () => ({ value: {} }) as never)
+  on('command.run', () => ({ value: { text: '' } }) as never)
+  await $.command.run({ command: 'asd', args: 'strict' })
+  await turn('How do I fix it?', 'Follow the step.')
+  await clock.advance(1)
+
+  const ui = await $.ui.mount({ plugin: 'asd-ste100', surface: 'terminal', ...pane(72) })
+  expect(await ui.find({ type: 'Text', text: /ASD-STE100 ISSUE 9/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /\/20 words/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('/asd rewrite preserves the source language in its prompt', async ($, on) => {
+  const prompts: string[] = []
+  on('model.complete', (_$: unknown, e: any) => {
+    prompts.push(e.prompt)
+    return { value: { isAnswered: true, text: '필터를 사용하십시오.', usage } } as never
+  })
+  on('command.run', () => ({ value: { text: '' } }) as never)
+  await $.command.run({ command: 'asd', args: 'rewrite 올바른 필터를 사용해야 합니다.' })
+  expect(prompts).toHaveLength(1)
+  expect(prompts[0]).toContain('in Korean')
+})

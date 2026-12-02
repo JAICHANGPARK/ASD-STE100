@@ -74,7 +74,7 @@ ASD-STE100 Issue 9 (January 2025) is an international standard with **53 writing
 - **STE 3.4 — No complex verb structures:** Do not combine helping verbs (❌ *"will have been sent"*).
 - **STE 3.5 — No "-ing" forms**, except in technical nouns (*"landing gear"*, *"load balancing"*).
 - **STE 3.6 — Active voice:** Use the active voice. In descriptive text, you can use the passive voice **only when the agent is unknown**. In procedures, always use the active voice.
-  - ❌ "The configuration is verified by the daemon." → ✔ "The daemon checks the configuration."
+  - ❌ "The configuration is verified by the daemon." → ✔ "The daemon examines the configuration."
 - **STE 3.7 — Use verbs for actions, not nouns:** ❌ *"Do an inspection of the logs"* → ✔ *"Examine the logs."*
 
 ### Section 4: Clarity

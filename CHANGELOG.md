@@ -3,6 +3,19 @@
 All notable changes to this project are listed in this file.
 Versions use the release date (`YYYY.M.D`).
 
+## [2026.12.2] - 2026-12-02
+
+### Fixed
+- **Unicode and Korean word counting:** `tokenizeWords` now matches Unicode letters and numbers instead of ASCII `\w`, so Korean and other non-ASCII sentences are counted accurately and no longer trigger false `NOUN_CLUSTER` warnings.
+- **Passive voice and perfect tense false positives:** Avoided false alarms on phrases like `"It is a distributed system."`, `"It is indeed fast."`, `"had red"`, and `"have speed"` while keeping detection for `"is not updated"` and `"is carefully tested"`.
+- **Position-ordered word highlighting in the STE pane:** `detectUnapprovedWords` now returns exact character indices in text order so multi-word and single-word unapproved terms in the same sentence all highlight properly.
+- **Markdown table edge cases:** `tableRows` now ignores pipes inside backticks or escaped with `\|`, and safely skips separator-only table blocks.
+- **Pane async error recovery and mode switching:** `makeRecord` and `rewriteView` now wrap model calls in `try/finally` with a concurrency guard on `rewriteView`, and `/asd 80` / `/asd strict` immediately refresh cached pane reports.
+- **ASD-STE100 Issue 9 compliance:** Removed STE-unapproved words (`check` as a verb, `however`, `recommend`) from `UNAPPROVED_WORDS` suggestions, aligned strict-mode `documentRules` with the 20/25-word split, preserved the source language in `/asd rewrite`, counted decimal numbers (e.g. `2.5`) as one word, and updated the pane footer to `ASD-STE100 ISSUE 9`.
+
+### Added
+- **Rule 3.7 hidden-verb detection**, **Rule 5.4 condition-first procedure detection** (plus `options.sentenceType` support), **Rule 5.5 `NOTE` instruction check**, and expanded phrasal-verb and unapproved-word coverage.
+
 ## [2026.10.2+20] - 2026-10-02
 
 ### Fixed
